@@ -1,0 +1,337 @@
+const recordBtn = document.getElementById('recordBtn');
+const stopBtn = document.getElementById('stopBtn');
+const statusEl = document.getElementById('status');
+const timerEl = document.getElementById('timer');
+const transcriptEl = document.getElementById('transcript');
+const resultCard = document.getElementById('resultCard');
+const summaryEl = document.getElementById('summary');
+const recordingsList = document.getElementById('recordingsList');
+
+const downloadAudioBtn = document.getElementById('downloadAudioBtn');
+const downloadTranscriptBtn = document.getElementById('downloadTranscriptBtn');
+const downloadSummaryBtn = document.getElementById('downloadSummaryBtn');
+
+const settingsBtn = document.getElementById('settingsBtn');
+const settingsDialog = document.getElementById('settingsDialog');
+const apiKeyInput = document.getElementById('apiKeyInput');
+const modelInput = document.getElementById('modelInput');
+const endpointInput = document.getElementById('endpointInput');
+const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+
+let mediaRecorder = null;
+let audioChunks = [];
+let recognition = null;
+let finalTranscript = '';
+let interimTranscript = '';
+let timerInterval = null;
+let startTime = null;
+let currentAudioBlob = null;
+let currentSummary = '';
+
+const DB_NAME = 'voiceRecorderDB';
+const STORE = 'recordings';
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE)) {
+        db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveRecording(blob, transcript, summary) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    store.add({ createdAt: new Date().toISOString(), audioBlob: blob, transcript, summary });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function getAllRecordings() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const store = tx.objectStore(STORE);
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function deleteRecording(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function loadSettings() {
+  apiKeyInput.value = localStorage.getItem('nvidiaApiKey') || '';
+  modelInput.value = localStorage.getItem('nvidiaModel') || 'meta/llama-3.1-8b-instruct';
+  endpointInput.value = localStorage.getItem('nvidiaEndpoint') || 'https://integrate.api.nvidia.com/v1/chat/completions';
+}
+function saveSettings() {
+  localStorage.setItem('nvidiaApiKey', apiKeyInput.value.trim());
+  localStorage.setItem('nvidiaModel', modelInput.value.trim() || 'meta/llama-3.1-8b-instruct');
+  localStorage.setItem('nvidiaEndpoint', endpointInput.value.trim() || 'https://integrate.api.nvidia.com/v1/chat/completions');
+}
+
+function formatTime(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function startTimer() {
+  startTime = Date.now();
+  timerInterval = setInterval(() => {
+    timerEl.textContent = formatTime(Date.now() - startTime);
+  }, 250);
+}
+
+function stopTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+}
+
+async function simpleSummary(text) {
+  const sentences = text.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 10);
+  if (sentences.length === 0) return 'No transcript captured.';
+  const picks = sentences.slice(0, Math.min(3, sentences.length));
+  return 'Summary (auto):\n- ' + picks.join('\n- ');
+}
+
+async function aiSummary(text) {
+  const apiKey = localStorage.getItem('nvidiaApiKey');
+  const model = localStorage.getItem('nvidiaModel') || 'meta/llama-3.1-8b-instruct';
+  const endpoint = localStorage.getItem('nvidiaEndpoint') || 'https://integrate.api.nvidia.com/v1/chat/completions';
+  if (!apiKey) return simpleSummary(text);
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: 'You are a helpful assistant that summarizes spoken transcripts concisely with bullet points.' },
+          { role: 'user', content: 'Summarize this transcript:\n\n' + text }
+        ],
+        temperature: 0.2,
+        max_tokens: 512
+      })
+    });
+    if (!res.ok) throw new Error('API error ' + res.status);
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    return content || simpleSummary(text);
+  } catch (err) {
+    console.warn('AI summary failed, using simple summary:', err);
+    return simpleSummary(text);
+  }
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadText(text, filename) {
+  const blob = new Blob([text], { type: 'text/plain' });
+  downloadBlob(blob, filename);
+}
+
+async function renderRecordings() {
+  const recs = await getAllRecordings();
+  recordingsList.innerHTML = '';
+  if (recs.length === 0) {
+    recordingsList.innerHTML = '<div class="status">No saved recordings yet.</div>';
+    return;
+  }
+  recs.slice().reverse().forEach(rec => {
+    const item = document.createElement('div');
+    item.className = 'recordingItem';
+    const url = URL.createObjectURL(rec.audioBlob);
+    item.innerHTML = `
+      <div><strong>${new Date(rec.createdAt).toLocaleString()}</strong></div>
+      <audio controls src="${url}"></audio>
+      <div class="recordingActions">
+        <button data-action="audio" data-id="${rec.id}">Download Audio</button>
+        <button data-action="transcript" data-id="${rec.id}">Download Transcript</button>
+        <button data-action="summary" data-id="${rec.id}">Download Summary</button>
+        <button data-action="delete" data-id="${rec.id}" class="danger">Delete</button>
+      </div>
+    `;
+    recordingsList.appendChild(item);
+  });
+
+  recordingsList.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.id);
+      const recs = await getAllRecordings();
+      const rec = recs.find(r => r.id === id);
+      if (!rec) return;
+      const action = btn.dataset.action;
+      if (action === 'audio') downloadBlob(rec.audioBlob, `recording-${id}.webm`);
+      else if (action === 'transcript') downloadText(rec.transcript || '', `transcript-${id}.txt`);
+      else if (action === 'summary') downloadText(rec.summary || '', `summary-${id}.txt`);
+      else if (action === 'delete') {
+        await deleteRecording(id);
+        await renderRecordings();
+      }
+    });
+  });
+}
+
+async function startRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
+      currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+      stopTimer();
+      statusEl.textContent = 'Processing…';
+      const summary = await aiSummary(finalTranscript.trim());
+      currentSummary = summary;
+      summaryEl.textContent = summary;
+      resultCard.hidden = false;
+      downloadAudioBtn.disabled = false;
+      downloadTranscriptBtn.disabled = false;
+      downloadSummaryBtn.disabled = false;
+
+      try {
+        await saveRecording(currentAudioBlob, finalTranscript.trim(), summary);
+        await renderRecordings();
+      } catch (e) {
+        console.error('Save failed', e);
+      }
+      statusEl.textContent = 'Done';
+      stream.getTracks().forEach(t => t.stop());
+    };
+    mediaRecorder.start();
+
+    // Speech recognition
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      recognition.lang = 'en-US';
+      recognition.onresult = e => {
+        interimTranscript = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) finalTranscript += t + ' ';
+          else interimTranscript += t;
+        }
+        transcriptEl.textContent = (finalTranscript + interimTranscript).trim();
+        window.__transcript = (finalTranscript + interimTranscript).trim();
+      };
+      recognition.onerror = e => {
+        console.warn('Speech error', e.error);
+        window.__speechError = e.error;
+        if (e.error === 'no-speech') {
+          statusEl.textContent = 'Listening… (no speech detected yet)';
+        } else {
+          statusEl.textContent = 'Speech error: ' + e.error;
+        }
+      };
+      recognition.onend = () => {
+        // auto-restart if still recording
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          try { recognition.start(); } catch {}
+        }
+      };
+      recognition.start();
+      window.__recognition = recognition;
+      window.__transcript = '';
+    } else {
+      statusEl.textContent = 'Recording (speech recognition not supported in this browser)';
+    }
+
+    recordBtn.disabled = true;
+    stopBtn.disabled = false;
+    statusEl.textContent = 'Recording…';
+    startTimer();
+    transcriptEl.textContent = '';
+    finalTranscript = '';
+    interimTranscript = '';
+    resultCard.hidden = true;
+  } catch (err) {
+    console.error(err);
+    statusEl.textContent = 'Microphone access denied or unavailable.';
+  }
+}
+
+function stopRecording() {
+  if (recognition) {
+    try { recognition.stop(); } catch {}
+    recognition = null;
+  }
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+  recordBtn.disabled = false;
+  stopBtn.disabled = true;
+}
+
+recordBtn.addEventListener('click', startRecording);
+stopBtn.addEventListener('click', stopRecording);
+
+downloadAudioBtn.addEventListener('click', () => {
+  if (currentAudioBlob) downloadBlob(currentAudioBlob, 'recording.webm');
+});
+downloadTranscriptBtn.addEventListener('click', () => {
+  downloadText(finalTranscript.trim(), 'transcript.txt');
+});
+downloadSummaryBtn.addEventListener('click', () => {
+  downloadText(currentSummary || '', 'summary.txt');
+});
+
+settingsBtn.addEventListener('click', () => {
+  loadSettings();
+  settingsDialog.showModal();
+});
+saveSettingsBtn.addEventListener('click', (e) => {
+  e.preventDefault();
+  saveSettings();
+  settingsDialog.close();
+});
+
+// PWA install
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(console.warn);
+}
+
+try { loadSettings(); renderRecordings(); } catch (e) { statusEl.textContent = 'Init error: ' + e.message; console.error(e); }
+window.__appLoaded = true;
+window.startRecording = startRecording;
+window.stopRecording = stopRecording;

@@ -1,0 +1,86 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.25rem;
+  background: #111827;
+  border-bottom: 1px solid #1f2937;
+}
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { margin-top: 0; }
+main {
+  max-width: 900px;
+  margin: 1.5rem auto;
+  padding: 0 1rem;
+  display: grid;
+  gap: 1rem;
+}
+.card {
+  background: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 12px;
+  padding: 1rem;
+}
+.controls { display: flex; gap: .75rem; }
+button {
+  border: none;
+  border-radius: 8px;
+  padding: .6rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.primary { background: #2563eb; color: white; }
+.danger { background: #dc2626; color: white; }
+.secondary { background: #374151; color: #e5e7eb; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.status { margin-top: .75rem; color: #94a3b8; }
+#timer { font-size: 1.5rem; margin-top: .25rem; font-variant-numeric: tabular-nums; }
+.transcript, .summary {
+  min-height: 120px;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: #0b1220;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  padding: .75rem;
+}
+.downloads { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.recordings { display: grid; gap: .5rem; }
+.recordingItem {
+  background: #0b1220;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  padding: .75rem;
+  display: grid;
+  gap: .5rem;
+}
+.recordingItem audio { width: 100%; }
+.recordingActions { display: flex; gap: .5rem; flex-wrap: wrap; }
+dialog {
+  border: 1px solid #1f2937;
+  border-radius: 12px;
+  background: #111827;
+  color: #e2e8f0;
+  width: min(500px, 90vw);
+}
+dialog form { display: grid; gap: .75rem; }
+dialog input {
+  width: 100%;
+  padding: .5rem;
+  border-radius: 6px;
+  border: 1px solid #374151;
+  background: #0b1220;
+  color: #e2e8f0;
+}
+.dialogActions { display: flex; justify-content: flex-end; gap: .5rem; }
+@media (max-width: 600px) {
+  .controls { flex-direction: column; }
+}

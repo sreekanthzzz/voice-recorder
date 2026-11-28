@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Recorder & Transcriber</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#111827" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>Voice Recorder & Transcriber</h1>
+    <button id="settingsBtn" class="secondary">Settings</button>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="controls">
+        <button id="recordBtn" class="primary">Start Recording</button>
+        <button id="stopBtn" class="danger" disabled>Stop</button>
+      </div>
+      <div id="status" class="status">Ready</div>
+      <div id="timer">00:00</div>
+    </section>
+
+    <section class="card">
+      <h2>Live Transcript</h2>
+      <div class="status" style="margin-bottom:.5rem;">Transcription needs Chrome/Edge and an internet connection.</div>
+      <div id="transcript" class="transcript"></div>
+    </section>
+
+    <section class="card" id="resultCard" hidden>
+      <h2>Result</h2>
+      <div class="downloads">
+        <button id="downloadAudioBtn">Download Audio</button>
+        <button id="downloadTranscriptBtn">Download Transcript</button>
+        <button id="downloadSummaryBtn">Download Summary</button>
+      </div>
+      <h3>Summary</h3>
+      <div id="summary" class="summary"></div>
+    </section>
+
+    <section class="card">
+      <h2>Saved Recordings</h2>
+      <div id="recordingsList" class="recordings"></div>
+    </section>
+  </main>
+
+  <dialog id="settingsDialog">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <label>NVIDIA API Key
+        <input type="password" id="apiKeyInput" placeholder="nvapi-..." />
+      </label>
+      <label>Model
+        <input type="text" id="modelInput" placeholder="meta/llama-3.1-8b-instruct" />
+      </label>
+      <label>Endpoint
+        <input type="text" id="endpointInput" placeholder="https://integrate.api.nvidia.com/v1/chat/completions" />
+      </label>
+      <div class="dialogActions">
+        <button value="cancel" class="secondary">Cancel</button>
+        <button id="saveSettingsBtn" value="default" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>window.__inlineLoaded = true;</script>
+  <script src="app.js?v=3"></script>
+</body>
+</html>

@@ -239,12 +239,16 @@ async function startRecording() {
 
     // Speech recognition
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      statusEl.textContent = 'Recording… (speech recognition not supported in this browser)';
+    }
     if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
       recognition.lang = 'en-US';
+      recognition.onstart = () => { statusEl.textContent = 'Recording… Listening for speech'; };
       recognition.onresult = e => {
         interimTranscript = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -252,8 +256,10 @@ async function startRecording() {
           if (e.results[i].isFinal) finalTranscript += t + ' ';
           else interimTranscript += t;
         }
-        transcriptEl.textContent = (finalTranscript + interimTranscript).trim();
-        window.__transcript = (finalTranscript + interimTranscript).trim();
+        const txt = (finalTranscript + interimTranscript).trim();
+        transcriptEl.textContent = txt;
+        window.__transcript = txt;
+        statusEl.textContent = 'Recording… Heard: ' + (interimTranscript || finalTranscript.slice(-40)).trim();
       };
       recognition.onerror = e => {
         console.warn('Speech error', e.error);
@@ -265,8 +271,8 @@ async function startRecording() {
         }
       };
       recognition.onend = () => {
-        // auto-restart if still recording
         if (mediaRecorder && mediaRecorder.state === 'recording') {
+          statusEl.textContent = 'Recording… Restarting listener';
           try { recognition.start(); } catch {}
         }
       };

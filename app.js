@@ -205,37 +205,47 @@ async function renderRecordings() {
   });
 }
 
-async function startRecording() {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    audioChunks = [];
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-    mediaRecorder.onstop = async () => {
-      currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-      stopTimer();
-      statusEl.textContent = 'Processing…';
-      const summary = await aiSummary(finalTranscript.trim());
-      currentSummary = summary;
-      summaryEl.textContent = summary;
-      resultCard.hidden = false;
-      downloadAudioBtn.disabled = false;
-      downloadTranscriptBtn.disabled = false;
-      downloadSummaryBtn.disabled = false;
+async function finishRecording() {
+  stopTimer();
+  statusEl.textContent = 'Processing…';
+  const summary = await aiSummary(finalTranscript.trim());
+  currentSummary = summary;
+  summaryEl.textContent = summary;
+  resultCard.hidden = false;
+  downloadAudioBtn.disabled = !currentAudioBlob;
+  downloadTranscriptBtn.disabled = false;
+  downloadSummaryBtn.disabled = false;
+  if (currentAudioBlob) {
+    try {
+      await saveRecording(currentAudioBlob, finalTranscript.trim(), summary);
+      await renderRecordings();
+    } catch (e) {
+      console.error('Save failed', e);
+    }
+  }
+  statusEl.textContent = 'Done';
+}
 
-      try {
-        await saveRecording(currentAudioBlob, finalTranscript.trim(), summary);
-        await renderRecordings();
-      } catch (e) {
-        console.error('Save failed', e);
-      }
-      statusEl.textContent = 'Done';
-      stream.getTracks().forEach(t => t.stop());
-    };
-    mediaRecorder.start();
+async function startRecording() {
+  const recordAudio = document.getElementById('recordAudioChk').checked;
+  currentAudioBlob = null;
+  audioChunks = [];
+  mediaRecorder = null;
+  try {
+    if (recordAudio) {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+      mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+        stream.getTracks().forEach(t => t.stop());
+        await finishRecording();
+      };
+      mediaRecorder.start();
+    }
 
     // Speech recognition
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -304,6 +314,8 @@ function stopRecording() {
   }
   if (mediaRecorder && mediaRecorder.state !== 'inactive') {
     mediaRecorder.stop();
+  } else {
+    finishRecording();
   }
   recordBtn.disabled = false;
   stopBtn.disabled = true;

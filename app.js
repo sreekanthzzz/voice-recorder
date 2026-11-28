@@ -223,6 +223,12 @@ async function finishRecording() {
       window.__transcript = dg;
     }
   }
+  if (!finalTranscript.trim()) {
+    finalTranscript = currentAudioBlob && !localStorage.getItem('deepgramApiKey')
+      ? 'No transcript. Add a Deepgram API key in Settings, or uncheck "Record audio file" for live transcript.'
+      : 'No transcript captured.';
+    transcriptEl.textContent = finalTranscript;
+  }
 
   const summary = await aiSummary(finalTranscript.trim());
   currentSummary = summary;
@@ -289,12 +295,13 @@ async function startRecording() {
       mediaRecorder.start();
     }
 
-    // Speech recognition
+    // Speech recognition (only when not recording audio, to avoid mic conflicts on mobile)
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
+    const doLiveTranscript = !recordAudio;
+    if (doLiveTranscript && !SpeechRecognition) {
       statusEl.textContent = 'Recording… (speech recognition not supported in this browser)';
     }
-    if (SpeechRecognition) {
+    if (doLiveTranscript && SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
@@ -337,7 +344,7 @@ async function startRecording() {
 
     recordBtn.disabled = true;
     stopBtn.disabled = false;
-    statusEl.textContent = 'Recording…';
+    statusEl.textContent = recordAudio ? 'Recording audio… (transcript after stop)' : 'Recording…';
     startTimer();
     transcriptEl.textContent = '';
     finalTranscript = '';

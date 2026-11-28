@@ -1,4 +1,4 @@
-const CACHE = 'voice-recorder-v7';
+const CACHE = 'voice-recorder-v8';
 const ASSETS = [
   './',
   './index.html',

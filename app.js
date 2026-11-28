@@ -77,15 +77,19 @@ async function deleteRecording(id) {
   });
 }
 
+const deepgramKeyInput = document.getElementById('deepgramKeyInput');
+
 function loadSettings() {
   apiKeyInput.value = localStorage.getItem('nvidiaApiKey') || '';
   modelInput.value = localStorage.getItem('nvidiaModel') || 'meta/llama-3.1-8b-instruct';
   endpointInput.value = localStorage.getItem('nvidiaEndpoint') || 'https://integrate.api.nvidia.com/v1/chat/completions';
+  if (deepgramKeyInput) deepgramKeyInput.value = localStorage.getItem('deepgramApiKey') || '';
 }
 function saveSettings() {
   localStorage.setItem('nvidiaApiKey', apiKeyInput.value.trim());
   localStorage.setItem('nvidiaModel', modelInput.value.trim() || 'meta/llama-3.1-8b-instruct');
   localStorage.setItem('nvidiaEndpoint', endpointInput.value.trim() || 'https://integrate.api.nvidia.com/v1/chat/completions');
+  if (deepgramKeyInput) localStorage.setItem('deepgramApiKey', deepgramKeyInput.value.trim());
 }
 
 function formatTime(ms) {
@@ -208,6 +212,18 @@ async function renderRecordings() {
 async function finishRecording() {
   stopTimer();
   statusEl.textContent = 'Processing…';
+
+  // Optional: Deepgram diarization (speaker labels) if audio + key
+  if (currentAudioBlob && localStorage.getItem('deepgramApiKey')) {
+    statusEl.textContent = 'Transcribing with speaker labels…';
+    const dg = await deepgramTranscribe(currentAudioBlob);
+    if (dg) {
+      finalTranscript = dg;
+      transcriptEl.textContent = dg;
+      window.__transcript = dg;
+    }
+  }
+
   const summary = await aiSummary(finalTranscript.trim());
   currentSummary = summary;
   summaryEl.textContent = summary;
@@ -224,6 +240,32 @@ async function finishRecording() {
     }
   }
   statusEl.textContent = 'Done';
+}
+
+async function deepgramTranscribe(blob) {
+  const key = localStorage.getItem('deepgramApiKey');
+  if (!key || !blob) return null;
+  try {
+    const res = await fetch('https://api.deepgram.com/v1/listen?diarize=true&smart_format=true&punctuate=true', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Token ' + key,
+        'Content-Type': blob.type || 'audio/webm'
+      },
+      body: blob
+    });
+    if (!res.ok) throw new Error('Deepgram ' + res.status);
+    const data = await res.json();
+    const utterances = data?.results?.utterances;
+    if (Array.isArray(utterances) && utterances.length) {
+      return utterances.map(u => `Speaker ${ (u.speaker ?? 0) + 1 }: ${u.transcript}`).join('\\n');
+    }
+    const alt = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+    return alt || null;
+  } catch (e) {
+    console.warn('Deepgram failed', e);
+    return null;
+  }
 }
 
 async function startRecording() {

@@ -85,18 +85,21 @@ async function deleteRecording(id) {
 }
 
 const deepgramKeyInput = document.getElementById('deepgramKeyInput');
+const assemblyaiKeyInput = document.getElementById('assemblyaiKeyInput');
 
 function loadSettings() {
   apiKeyInput.value = localStorage.getItem('nvidiaApiKey') || '';
   modelInput.value = localStorage.getItem('nvidiaModel') || 'meta/llama-3.1-8b-instruct';
   endpointInput.value = localStorage.getItem('nvidiaEndpoint') || 'https://integrate.api.nvidia.com/v1/chat/completions';
   if (deepgramKeyInput) deepgramKeyInput.value = localStorage.getItem('deepgramApiKey') || '';
+  if (assemblyaiKeyInput) assemblyaiKeyInput.value = localStorage.getItem('assemblyaiApiKey') || '';
 }
 function saveSettings() {
   localStorage.setItem('nvidiaApiKey', apiKeyInput.value.trim());
   localStorage.setItem('nvidiaModel', modelInput.value.trim() || 'meta/llama-3.1-8b-instruct');
   localStorage.setItem('nvidiaEndpoint', endpointInput.value.trim() || 'https://integrate.api.nvidia.com/v1/chat/completions');
   if (deepgramKeyInput) localStorage.setItem('deepgramApiKey', deepgramKeyInput.value.trim());
+  if (assemblyaiKeyInput) localStorage.setItem('assemblyaiApiKey', assemblyaiKeyInput.value.trim());
 }
 
 function formatTime(ms) {
@@ -263,9 +266,17 @@ async function finishRecording() {
   stopTimer();
   statusEl.textContent = 'Processing…';
 
-  // Optional: Deepgram diarization (speaker labels) if audio + key
-  if (currentAudioBlob && localStorage.getItem('deepgramApiKey')) {
-    statusEl.textContent = 'Transcribing with speaker labels…';
+  // Optional: diarization (speaker labels) if audio + key
+  if (currentAudioBlob && localStorage.getItem('assemblyaiApiKey')) {
+    statusEl.textContent = 'Transcribing with speaker labels (AssemblyAI)…';
+    const aa = await assemblyaiTranscribe(currentAudioBlob);
+    if (aa) {
+      finalTranscript = aa;
+      transcriptEl.textContent = aa;
+      window.__transcript = aa;
+    }
+  } else if (currentAudioBlob && localStorage.getItem('deepgramApiKey')) {
+    statusEl.textContent = 'Transcribing with speaker labels (Deepgram)…';
     const dg = await deepgramTranscribe(currentAudioBlob);
     if (dg) {
       finalTranscript = dg;
@@ -296,6 +307,46 @@ async function finishRecording() {
     }
   }
   statusEl.textContent = 'Done';
+}
+
+async function assemblyaiTranscribe(blob) {
+  const key = localStorage.getItem('assemblyaiApiKey');
+  if (!key || !blob) return null;
+  try {
+    const upRes = await fetch('https://api.assemblyai.com/v2/upload', {
+      method: 'POST',
+      headers: { 'authorization': key },
+      body: blob
+    });
+    if (!upRes.ok) throw new Error('upload ' + upRes.status);
+    const { upload_url } = await upRes.json();
+    const trRes = await fetch('https://api.assemblyai.com/v2/transcript', {
+      method: 'POST',
+      headers: { 'authorization': key, 'content-type': 'application/json' },
+      body: JSON.stringify({ audio_url: upload_url, speaker_labels: true })
+    });
+    if (!trRes.ok) throw new Error('transcript ' + trRes.status);
+    const { id } = await trRes.json();
+    for (let i = 0; i < 60; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const stRes = await fetch('https://api.assemblyai.com/v2/transcript/' + id, {
+        headers: { 'authorization': key }
+      });
+      const data = await stRes.json();
+      if (data.status === 'completed') {
+        const utterances = data.utterances || [];
+        if (utterances.length) {
+          return utterances.map(u => `Speaker ${u.speaker}: ${u.text}`).join('\\n');
+        }
+        return data.text || null;
+      }
+      if (data.status === 'error') throw new Error(data.error || 'failed');
+    }
+    throw new Error('timeout');
+  } catch (e) {
+    console.warn('AssemblyAI failed', e);
+    return null;
+  }
 }
 
 async function deepgramTranscribe(blob) {

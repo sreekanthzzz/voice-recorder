@@ -382,29 +382,12 @@ async function startRecording() {
   audioChunks = [];
   mediaRecorder = null;
   try {
-    visualStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    setupWaveform(visualStream);
-
-    if (recordAudio) {
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-      mediaRecorder = new MediaRecorder(visualStream, mimeType ? { mimeType } : undefined);
-      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-      mediaRecorder.onstop = async () => {
-        currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-        await finishRecording();
-      };
-      mediaRecorder.start();
-    }
-
-    // Speech recognition (only when not recording audio, to avoid mic conflicts on mobile)
+    // Speech recognition (start first to help mobile mic sharing)
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const doLiveTranscript = !recordAudio;
-    if (doLiveTranscript && !SpeechRecognition) {
+    if (!SpeechRecognition) {
       statusEl.textContent = 'Recording… (speech recognition not supported in this browser)';
     }
-    if (doLiveTranscript && SpeechRecognition) {
+    if (SpeechRecognition) {
       recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
@@ -441,13 +424,33 @@ async function startRecording() {
       recognition.start();
       window.__recognition = recognition;
       window.__transcript = '';
+
+      // Audio recording (after speech recognition started)
+      if (recordAudio) {
+        try {
+          visualStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          setupWaveform(visualStream);
+          const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+          mediaRecorder = new MediaRecorder(visualStream, mimeType ? { mimeType } : undefined);
+          mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+          mediaRecorder.onstop = async () => {
+            currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+            await finishRecording();
+          };
+          mediaRecorder.start();
+        } catch (e) {
+          console.warn('Audio recording failed (mic in use):', e);
+        }
+      }
     } else {
       statusEl.textContent = 'Recording (speech recognition not supported in this browser)';
     }
 
     recordBtn.disabled = true;
     stopBtn.disabled = false;
-    statusEl.textContent = recordAudio ? 'Recording audio… (transcript after stop)' : 'Recording…';
+    statusEl.textContent = recordAudio ? 'Recording audio + transcript…' : 'Recording…';
     startTimer();
     transcriptEl.textContent = '';
     finalTranscript = '';

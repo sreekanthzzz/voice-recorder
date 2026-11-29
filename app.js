@@ -13,6 +13,7 @@ let analyserNode = null;
 let waveformBuffer = null;
 let waveformRaf = null;
 let visualStream = null;
+let deepgramSocket = null;
 
 const downloadAudioBtn = document.getElementById('downloadAudioBtn');
 const downloadTranscriptBtn = document.getElementById('downloadTranscriptBtn');
@@ -378,54 +379,122 @@ async function deepgramTranscribe(blob) {
 
 async function startRecording() {
   const recordAudio = document.getElementById('recordAudioChk').checked;
+  const dgKey = localStorage.getItem('deepgramApiKey');
   currentAudioBlob = null;
   audioChunks = [];
   mediaRecorder = null;
+  interimTranscript = '';
+  finalTranscript = '';
   try {
-    // Speech recognition (start first to help mobile mic sharing)
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      statusEl.textContent = 'Recording… (speech recognition not supported in this browser)';
-    }
-    if (SpeechRecognition) {
-      recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-      recognition.lang = 'en-US';
-      recognition.onstart = () => { statusEl.textContent = 'Recording… Listening for speech'; };
-      recognition.onresult = e => {
-        interimTranscript = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const t = e.results[i][0].transcript;
-          if (e.results[i].isFinal) finalTranscript += t + ' ';
-          else interimTranscript += t;
-        }
-        const txt = (finalTranscript + interimTranscript).trim();
-        transcriptEl.textContent = txt;
-        window.__transcript = txt;
-        statusEl.textContent = 'Recording… Heard: ' + (interimTranscript || finalTranscript.slice(-40)).trim();
-      };
-      recognition.onerror = e => {
-        console.warn('Speech error', e.error);
-        window.__speechError = e.error;
-        if (e.error === 'no-speech') {
-          statusEl.textContent = 'Listening… (no speech detected yet)';
-        } else {
-          statusEl.textContent = 'Speech error: ' + e.error;
-        }
-      };
-      recognition.onend = () => {
-        if (mediaRecorder && mediaRecorder.state === 'recording') {
-          statusEl.textContent = 'Recording… Restarting listener';
-          try { recognition.start(); } catch {}
-        }
-      };
-      recognition.start();
-      window.__recognition = recognition;
-      window.__transcript = '';
+    // Prefer Deepgram live streaming (audio + transcript together, same mic stream)
+    if (dgKey) {
+      visualStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setupWaveform(visualStream);
 
-      // Audio recording (after speech recognition started)
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+      mediaRecorder = new MediaRecorder(visualStream, mimeType ? { mimeType } : undefined);
+      mediaRecorder.ondataavailable = e => {
+        if (e.data.size > 0) {
+          audioChunks.push(e.data);
+          if (deepgramSocket && deepgramSocket.readyState === WebSocket.OPEN) {
+            deepgramSocket.send(e.data);
+          }
+        }
+      };
+      mediaRecorder.onstop = async () => {
+        currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+        visualStream.getTracks().forEach(t => t.stop());
+        await finishRecording();
+      };
+
+      // Deepgram live WebSocket
+      const dgUrl = 'wss://api.deepgram.com/v1/listen?diarize=true&smart_format=true&punctuate=true&interim_results=true&token=' + encodeURIComponent(dgKey);
+      deepgramSocket = new WebSocket(dgUrl);
+      deepgramSocket.onopen = () => {
+        mediaRecorder.start(250);
+        statusEl.textContent = 'Recording… Live transcription active';
+      };
+      deepgramSocket.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          const alt = data.channel?.alternatives?.[0];
+          const transcript = alt?.transcript;
+          if (transcript) {
+            if (data.is_final) {
+              const words = alt.words || [];
+              if (words.length && words[0].speaker !== undefined) {
+                let cur = null;
+                let line = '';
+                const lines = [];
+                for (const w of words) {
+                  if (w.speaker !== cur) {
+                    if (line) lines.push(`Speaker ${cur + 1}: ${line.trim()}`);
+                    cur = w.speaker;
+                    line = w.punctuated_word || w.word || '';
+                  } else {
+                    line += ' ' + (w.punctuated_word || w.word || '');
+                  }
+                }
+                if (line) lines.push(`Speaker ${cur + 1}: ${line.trim()}`);
+                finalTranscript += lines.join('\\n') + '\\n';
+              } else {
+                finalTranscript += transcript + ' ';
+              }
+            } else {
+              interimTranscript = transcript;
+            }
+            const txt = (finalTranscript + (interimTranscript ? '\\n' + interimTranscript : '')).trim();
+            transcriptEl.textContent = txt;
+            window.__transcript = txt;
+            statusEl.textContent = 'Recording… Heard: ' + (interimTranscript || finalTranscript.slice(-60)).trim();
+          }
+        } catch (e) {
+          console.warn('Deepgram parse error', e);
+        }
+      };
+      deepgramSocket.onerror = () => { statusEl.textContent = 'Deepgram connection error'; };
+      deepgramSocket.onclose = () => { /* handled by mediaRecorder.onstop */ };
+
+    } else {
+      // Fallback: Web Speech API + optional audio (may conflict on mobile)
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        statusEl.textContent = 'Recording… (speech recognition not supported)';
+      } else {
+        recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.lang = 'en-US';
+        recognition.onstart = () => { statusEl.textContent = 'Recording… Listening for speech'; };
+        recognition.onresult = e => {
+          interimTranscript = '';
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const t = e.results[i][0].transcript;
+            if (e.results[i].isFinal) finalTranscript += t + ' ';
+            else interimTranscript += t;
+          }
+          const txt = (finalTranscript + interimTranscript).trim();
+          transcriptEl.textContent = txt;
+          window.__transcript = txt;
+          statusEl.textContent = 'Recording… Heard: ' + (interimTranscript || finalTranscript.slice(-40)).trim();
+        };
+        recognition.onerror = e => {
+          window.__speechError = e.error;
+          statusEl.textContent = e.error === 'no-speech' ? 'Listening… (no speech detected yet)' : 'Speech error: ' + e.error;
+        };
+        recognition.onend = () => {
+          if (mediaRecorder && mediaRecorder.state === 'recording') {
+            try { recognition.start(); } catch {}
+          }
+        };
+        recognition.start();
+        window.__recognition = recognition;
+        window.__transcript = '';
+      }
+
       if (recordAudio) {
         try {
           visualStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -441,16 +510,14 @@ async function startRecording() {
           };
           mediaRecorder.start();
         } catch (e) {
-          console.warn('Audio recording failed (mic in use):', e);
+          console.warn('Audio recording failed:', e);
         }
       }
-    } else {
-      statusEl.textContent = 'Recording (speech recognition not supported in this browser)';
     }
 
     recordBtn.disabled = true;
     stopBtn.disabled = false;
-    statusEl.textContent = recordAudio ? 'Recording audio + transcript…' : 'Recording…';
+    statusEl.textContent = 'Recording…';
     startTimer();
     transcriptEl.textContent = '';
     finalTranscript = '';
@@ -467,9 +534,16 @@ function stopRecording() {
     try { recognition.stop(); } catch {}
     recognition = null;
   }
+  if (deepgramSocket) {
+    try { deepgramSocket.send(JSON.stringify({ type: 'CloseStream' })); } catch {}
+    try { deepgramSocket.close(); } catch {}
+    deepgramSocket = null;
+  }
   if (mediaRecorder && mediaRecorder.state !== 'inactive') {
     mediaRecorder.stop();
   } else {
+    if (visualStream) { visualStream.getTracks().forEach(t => t.stop()); visualStream = null; }
+    stopWaveform();
     finishRecording();
   }
   recordBtn.disabled = false;

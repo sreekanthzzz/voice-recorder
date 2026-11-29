@@ -6,6 +6,13 @@ const transcriptEl = document.getElementById('transcript');
 const resultCard = document.getElementById('resultCard');
 const summaryEl = document.getElementById('summary');
 const recordingsList = document.getElementById('recordingsList');
+const waveformCanvas = document.getElementById('waveform');
+const waveformCtx = waveformCanvas ? waveformCanvas.getContext('2d') : null;
+let audioContext = null;
+let analyserNode = null;
+let waveformBuffer = null;
+let waveformRaf = null;
+let visualStream = null;
 
 const downloadAudioBtn = document.getElementById('downloadAudioBtn');
 const downloadTranscriptBtn = document.getElementById('downloadTranscriptBtn');
@@ -209,7 +216,50 @@ async function renderRecordings() {
   });
 }
 
+function setupWaveform(stream) {
+  if (!waveformCtx || !waveformCanvas || !stream) return;
+  if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  if (analyserNode) { try { analyserNode.disconnect(); } catch {} }
+  const source = audioContext.createMediaStreamSource(stream);
+  analyserNode = audioContext.createAnalyser();
+  analyserNode.fftSize = 2048;
+  source.connect(analyserNode);
+  waveformBuffer = new Uint8Array(analyserNode.frequencyBinCount);
+  if (waveformRaf) cancelAnimationFrame(waveformRaf);
+  const draw = () => {
+    waveformRaf = requestAnimationFrame(draw);
+    analyserNode.getByteTimeDomainData(waveformBuffer);
+    waveformCtx.fillStyle = '#0b1220';
+    waveformCtx.fillRect(0, 0, waveformCanvas.width, waveformCanvas.height);
+    waveformCtx.lineWidth = 2;
+    waveformCtx.strokeStyle = '#2563eb';
+    waveformCtx.beginPath();
+    const sliceWidth = waveformCanvas.width / waveformBuffer.length;
+    let x = 0;
+    for (let i = 0; i < waveformBuffer.length; i++) {
+      const v = waveformBuffer[i] / 128.0;
+      const y = v * waveformCanvas.height / 2;
+      if (i === 0) waveformCtx.moveTo(x, y);
+      else waveformCtx.lineTo(x, y);
+      x += sliceWidth;
+    }
+    waveformCtx.lineTo(waveformCanvas.width, waveformCanvas.height / 2);
+    waveformCtx.stroke();
+  };
+  draw();
+}
+
+function stopWaveform() {
+  if (waveformRaf) { cancelAnimationFrame(waveformRaf); waveformRaf = null; }
+  if (visualStream) { visualStream.getTracks().forEach(t => t.stop()); visualStream = null; }
+  if (waveformCtx && waveformCanvas) {
+    waveformCtx.fillStyle = '#0b1220';
+    waveformCtx.fillRect(0, 0, waveformCanvas.width, waveformCanvas.height);
+  }
+}
+
 async function finishRecording() {
+  stopWaveform();
   stopTimer();
   statusEl.textContent = 'Processing…';
 
@@ -280,16 +330,17 @@ async function startRecording() {
   audioChunks = [];
   mediaRecorder = null;
   try {
+    visualStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    setupWaveform(visualStream);
+
     if (recordAudio) {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-      mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      mediaRecorder = new MediaRecorder(visualStream, mimeType ? { mimeType } : undefined);
       mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
       mediaRecorder.onstop = async () => {
         currentAudioBlob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
-        stream.getTracks().forEach(t => t.stop());
         await finishRecording();
       };
       mediaRecorder.start();

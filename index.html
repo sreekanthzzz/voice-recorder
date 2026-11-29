@@ -52,27 +52,25 @@
     </section>
   </main>
 
-  <dialog id="settingsDialog">
-    <form method="dialog">
-      <h2>Settings</h2>
-      <label>NVIDIA API Key (summary)
-        <input type="password" id="apiKeyInput" placeholder="nvapi-..." />
-      </label>
-      <label>NVIDIA Model
-        <input type="text" id="modelInput" placeholder="meta/llama-3.1-8b-instruct" />
-      </label>
-      <label>Deepgram API Key (speaker labels)
-        <input type="password" id="deepgramKeyInput" placeholder="deepgram api key" />
-      </label>
-      <label>AssemblyAI API Key (free tier, speaker labels)
-        <input type="password" id="assemblyaiKeyInput" placeholder="assemblyai api key" />
-      </label>
-      <div class="dialogActions">
-        <button value="cancel" class="secondary">Cancel</button>
-        <button id="saveSettingsBtn" value="default" class="primary">Save</button>
-      </div>
-    </form>
-  </dialog>
+  <section id="settingsPanel" class="card" hidden>
+    <h2>Settings</h2>
+    <label>NVIDIA API Key (summary)
+      <input type="password" id="apiKeyInput" placeholder="nvapi-..." />
+    </label>
+    <label>NVIDIA Model
+      <input type="text" id="modelInput" placeholder="meta/llama-3.1-8b-instruct" />
+    </label>
+    <label>Deepgram API Key (speaker labels)
+      <input type="password" id="deepgramKeyInput" placeholder="deepgram api key" />
+    </label>
+    <label>AssemblyAI API Key (free tier, speaker labels)
+      <input type="password" id="assemblyaiKeyInput" placeholder="assemblyai api key" />
+    </label>
+    <div class="dialogActions">
+      <button id="closeSettingsBtn" class="secondary">Close</button>
+      <button id="saveSettingsBtn" class="primary">Save</button>
+    </div>
+  </section>
 
   <script>window.__inlineLoaded = true;</script>
   <script src="app.js?v=3"></script>

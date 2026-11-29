@@ -485,14 +485,21 @@ downloadSummaryBtn.addEventListener('click', () => {
   downloadText(currentSummary || '', 'summary.txt');
 });
 
+const settingsPanel = document.getElementById('settingsPanel');
+const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+
 settingsBtn.addEventListener('click', () => {
   loadSettings();
-  settingsDialog.showModal();
+  settingsPanel.hidden = !settingsPanel.hidden;
+  if (!settingsPanel.hidden) settingsPanel.scrollIntoView({ behavior: 'smooth' });
+});
+if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', () => {
+  settingsPanel.hidden = true;
 });
 saveSettingsBtn.addEventListener('click', (e) => {
   e.preventDefault();
   saveSettings();
-  settingsDialog.close();
+  settingsPanel.hidden = true;
 });
 
 // PWA install

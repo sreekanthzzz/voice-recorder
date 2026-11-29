@@ -89,16 +89,16 @@ const assemblyaiKeyInput = document.getElementById('assemblyaiKeyInput');
 
 const CFG = window.APP_CONFIG || {};
 function loadSettings() {
-  apiKeyInput.value = localStorage.getItem('nvidiaApiKey') || CFG.nvidiaApiKey || '';
-  modelInput.value = localStorage.getItem('nvidiaModel') || CFG.nvidiaModel || 'meta/llama-3.1-8b-instruct';
-  endpointInput.value = localStorage.getItem('nvidiaEndpoint') || CFG.nvidiaEndpoint || 'https://integrate.api.nvidia.com/v1/chat/completions';
-  if (deepgramKeyInput) deepgramKeyInput.value = localStorage.getItem('deepgramApiKey') || CFG.deepgramApiKey || '';
-  if (assemblyaiKeyInput) assemblyaiKeyInput.value = localStorage.getItem('assemblyaiApiKey') || CFG.assemblyaiApiKey || '';
+  if (apiKeyInput) apiKeyInput.value = localStorage.getItem('nvidiaApiKey') || (CFG.nvidiaApiKey || '');
+  if (modelInput) modelInput.value = localStorage.getItem('nvidiaModel') || (CFG.nvidiaModel || 'meta/llama-3.1-8b-instruct');
+  if (endpointInput) endpointInput.value = localStorage.getItem('nvidiaEndpoint') || (CFG.nvidiaEndpoint || 'https://integrate.api.nvidia.com/v1/chat/completions');
+  if (deepgramKeyInput) deepgramKeyInput.value = localStorage.getItem('deepgramApiKey') || (CFG.deepgramApiKey || '');
+  if (assemblyaiKeyInput) assemblyaiKeyInput.value = localStorage.getItem('assemblyaiApiKey') || (CFG.assemblyaiApiKey || '');
 }
 function saveSettings() {
-  localStorage.setItem('nvidiaApiKey', apiKeyInput.value.trim());
-  localStorage.setItem('nvidiaModel', modelInput.value.trim() || 'meta/llama-3.1-8b-instruct');
-  localStorage.setItem('nvidiaEndpoint', endpointInput.value.trim() || 'https://integrate.api.nvidia.com/v1/chat/completions');
+  if (apiKeyInput) localStorage.setItem('nvidiaApiKey', apiKeyInput.value.trim());
+  if (modelInput) localStorage.setItem('nvidiaModel', modelInput.value.trim() || 'meta/llama-3.1-8b-instruct');
+  if (endpointInput) localStorage.setItem('nvidiaEndpoint', endpointInput.value.trim() || 'https://integrate.api.nvidia.com/v1/chat/completions');
   if (deepgramKeyInput) localStorage.setItem('deepgramApiKey', deepgramKeyInput.value.trim());
   if (assemblyaiKeyInput) localStorage.setItem('assemblyaiApiKey', assemblyaiKeyInput.value.trim());
 }
